@@ -1,0 +1,28 @@
+name: Offline checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Standard-library tests
+        run: python -m unittest discover -s tests -v
+      - name: Offline CLI example and notebook cells
+        run: |
+          python vram_estimator.py --base-params 6740000000 --base-dtype int4 --adapter-params 67400000
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          notebook = json.loads(Path('fine_tuning_strategies_vram.ipynb').read_text())
+          namespace = {}
+          for cell in notebook['cells']:
+              if cell['cell_type'] == 'code':
+                  exec(compile(''.join(cell['source']), '<notebook cell>', 'exec'), namespace)
+          PY

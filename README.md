@@ -1,99 +1,32 @@
 # Fine-Tuning Strategies & VRAM Estimation
 
-A comprehensive guide to understanding GPU memory requirements for different fine-tuning methods and why techniques like LoRA/QLoRA make large language models accessible on consumer hardware.
+An educational notebook and offline Python calculator for comparing simplified GPU tensor-memory budgets. It is a memory-planning exercise, not a trained model or production deployment.
 
-## Overview
+## Quick start (Python 3.10+)
 
-This project provides practical tools and explanations for:
-- Estimating VRAM requirements for various fine-tuning strategies
-- Understanding the trade-offs between full fine-tuning, LoRA, and QLoRA
-- Calculating real trainable parameters with LoRA adapters
-- Making informed decisions about which fine-tuning approach to use based on your hardware constraints
-
-## Fine-Tuning Strategies Comparison
-
-| Strategy | Trainable Params | Typical Dtype | Extra RAM | Notes |
-|----------|-----------------|---------------|-----------|-------|
-| **Full fine-tune** | 100% | FP16 | +Grads +Adam | Best accuracy, very expensive |
-| **Layer-selective** | top-k layers | FP16 | proportional | Good compromise |
-| **Adapters / Prefix / Prompt-tuning** | <1% | FP16 | tiny | Good for style / dialogue |
-| **LoRA** | 0.1–1% (r × 2) | FP16 | small | Injects low-rank ΔW into Q/V/… |
-| **QLoRA** | 0.1% LoRA in FP16 + base in 4-bit | Int4 + FP16 | minimal | Needs bitsandbytes 4-bit |
-
-## VRAM Estimation Examples
-
-### Llama-2-7B (6.74B parameters)
-
-- **Full fine-tune**: ~51 GB VRAM
-  - Weights: 12.9 GB
-  - Gradients: 12.9 GB
-  - Optimizer: 25.7 GB
-
-- **LoRA (1% params)**: ~13 GB VRAM
-  - Weights: 12.9 GB
-  - Gradients: 129 MB
-  - Optimizer: 257 MB
-
-- **QLoRA (int4 base)**: ~3.6 GB VRAM
-  - Weights: 3.2 GB
-  - Gradients: 129 MB
-  - Optimizer: 257 MB
-
-## Key Features
-
-### VRAM Calculator
-The notebook includes a flexible VRAM estimation function that accounts for:
-- Model weights (forward pass)
-- Gradients (only for trainable params)
-- Adam optimizer states (2× trainable params)
-- Different data types (FP32, FP16, BF16, INT8, INT4)
-
-### LoRA Deep Dive
-Detailed explanation of why LoRA typically targets attention layers rather than MLP:
-- Attention layers act as information routers
-- Low-rank updates are more effective on square matrices
-- MLP layers are highly redundant and harder to exploit with low-rank updates
-- Empirical evidence showing 99%+ accuracy with Q & V adaptation only
-
-## Installation
+No GPU, model weights, API keys, network or third-party packages are required for the estimator.
 
 ```bash
-pip install transformers peft bitsandbytes accelerate --upgrade
+python vram_estimator.py --base-params 6740000000 --trainable-base-params 6740000000
+python vram_estimator.py --base-params 6740000000 --adapter-params 67400000
+python vram_estimator.py --base-params 6740000000 --base-dtype int4 --adapter-params 67400000
+python -m unittest discover -s tests -v
 ```
 
-## Usage
+The first example models full fine-tuning; the second and third use an illustrative 1% *additional* adapter parameter count for LoRA and a QLoRA-style frozen quantized base. The actual count depends on target layers and rank. Change the CLI's dtype and optimizer flags to examine other assumptions (`python vram_estimator.py --help`).
 
-Open the Jupyter notebook `fine_tuning_strategies_vram.ipynb` and run the cells to:
+## Notebook
 
-1. Explore the fine-tuning taxonomy
-2. Use the VRAM estimator with your own model parameters
-3. See real trainable parameter counts with LoRA on GPT-2
-4. Understand activation memory requirements
-5. Learn when to use each fine-tuning strategy
+Open [fine_tuning_strategies_vram.ipynb](fine_tuning_strategies_vram.ipynb) in Jupyter from the repository root and run the cells. Install Jupyter separately if needed. The default cells use the same estimator as the CLI. An optional, disabled-by-default cell demonstrates the number of trainable LoRA parameters using a randomly initialized tiny GPT-2 configuration. It requires compatible PyTorch, Transformers and PEFT packages, but downloads no checkpoint and does not train. That optional path is not covered by the standard-library tests.
 
-## Key Takeaways
+## What the estimate includes
 
-1. **Trainable-ratio** is the dominant factor for gradient & optimizer memory
-2. **Quantizing frozen weights** (int8/4-bit) dramatically reduces base memory without affecting gradients
-3. Activations scale with (batch × seq_len × layers) – not with parameter count
-4. Modern approaches combine 4-bit base + LoRA + fused kernels to fit 7B models in <8 GB VRAM
+- Resident base weights, using the chosen dtype's nominal storage width.
+- Additional trainable adapter weights, in the specified floating-point training dtype.
+- Gradients for the requested trainable base and adapter counts.
+- Two Adam moment tensors (FP32 by default), or zero states for SGD without momentum.
 
-## When to Use Each Strategy
-
-| Situation | Recommendation |
-|-----------|----------------|
-| Memory-bound (≤8 GB VRAM) | Stick to `q_proj`, `v_proj`, maybe `o_proj` |
-| Spare VRAM/latency budget, need SOTA accuracy | Add LoRA to `up_proj` and `gate_proj` |
-| Domain shift (medical, legal) | Attention LoRA usually suffices |
-| Continual pre-training on large corpora | Consider full-MLP LoRA or partial full fine-tune |
-
-## Contributing
-
-Feel free to open issues or submit pull requests with improvements, additional examples, or corrections.
-
-## License
-
-MIT License
+All values are MiB (2^20 bytes), not decimal MB. Quantized base weights are assumed frozen. The total is an analytical tensor-storage estimate, **not actual peak VRAM or a hardware-fit guarantee**. It excludes activation memory, master weights, quantization scales/metadata, optimizer implementation details, temporary workspaces, allocator overhead and other runtime allocations. No GPU execution or training results are claimed.
 
 ## References
 
@@ -101,3 +34,7 @@ MIT License
 - [QLoRA: Efficient Finetuning of Quantized LLMs](https://arxiv.org/abs/2305.14314)
 - [A Note on LoRA](https://arxiv.org/html/2404.05086v1)
 - [NVIDIA Performant LoRA Variants](https://docs.nvidia.com/nemo-framework/user-guide/latest/sft_peft/canonical_lora.html)
+
+## License
+
+The original README indicated MIT; no license file was provided in the repository.
